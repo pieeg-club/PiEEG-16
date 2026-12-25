@@ -4,7 +4,8 @@
 
 **16 channels of EEG on a Raspberry Pi.**
 
-Open-source Raspberry Pi shield for measuring EEG, EMG and ECG with two TI ADS1299 chips.
+Open-source Raspberry Pi shield for measuring EEG, EMG and ECG with two TI ADS1299 chips.<br>
+PiEEG-server · Linux app · Python SDK
 
 [📖 Documentation](https://docs.pieeg.com/hardware/devices/pieeg-16/) ·
 [🚀 How to Start](https://docs.pieeg.com/hardware/devices/pieeg-16/setup/) ·
@@ -21,6 +22,155 @@ Open-source Raspberry Pi shield for measuring EEG, EMG and ECG with two TI ADS12
 > [!CAUTION]
 > **Battery only.** The Raspberry Pi, the shield and everything cabled to them (monitor, keyboard) must run from a **5 V power bank** while electrodes are on a person. Never use a wall charger or a mains-powered monitor or computer. The board has **no isolation**. Read the [Safety page](https://docs.pieeg.com/hardware/devices/pieeg-16/safety/) and the [liability notice](https://pieeg.com/liability/).
 
+## Software for PiEEG-16
+
+There are three ways to use the board.
+
+| | [1. PiEEG-server](#1-pieeg-server) | [2. Linux app](#2-linux-app) | [3. Python SDK](#3-python-sdk) |
+|---|---|---|---|
+| **Best for** | Watching in a browser on any device, or feeding other programs | Seeing and recording EEG in a window on the Raspberry Pi | Writing your own Python code |
+| **Coding** | None to watch, a little to use the data | None | Python |
+| **You get** | Live dashboard, recording, WebSocket, LSL, VRChat OSC, webhooks | Live channels, spectrum, head map and recording | Live graph, recording scripts, raw data |
+| **Install** | One command | One command | `git clone` |
+
+Only one program can use the board at a time.
+
+## Connect the board
+
+1. **Mount** the shield on the Raspberry Pi's 40-pin header, with the Pi switched off.
+2. **Connect** electrodes to channels 1–16, and one ear clip each to reference and bias. See [Wiring](#wiring).
+3. **Power** the Pi from a 5 V power bank. The LEDs on the shield light up.
+
+## 1. PiEEG-server
+
+The server reads the board and sends the data to your network. You watch in a browser, on any device in the same network. PiEEG-16 is its default board.
+
+![PiEEG dashboard with 16 live channels, spectrum and head map](images/pieeg16-live-data.png)
+
+*Simulated signal.*
+
+### Install
+
+Paste this in a terminal on the Raspberry Pi. It restarts at the end.
+
+```bash
+curl -sSL https://raw.githubusercontent.com/pieeg-club/PiEEG-server/main/install.sh | bash && sudo reboot
+```
+
+### Start
+
+1. After the restart the server is already running. It starts by itself every time.
+2. On a phone, tablet or computer in the same network, open **http://raspberrypi.local:1617**
+3. Click **Connect**. Close your eyes and watch the alpha rhythm rise at the back of the head.
+
+If that address does not open, use the IP address of the Raspberry Pi. `hostname -I` shows it.
+
+| Command | What it does |
+|---|---|
+| `sudo systemctl stop pieeg-server` | Stops the server, for example before you use the Python SDK |
+| `sudo systemctl start pieeg-server` | Starts it again |
+| `pieeg-server doctor` | Finds setup problems |
+
+> [!TIP]
+> The top of the dashboard shows the sample rate. It should be about 250 Hz. If it stays near 125 Hz, restart the server before you record.
+
+### Use the live data in your own program
+
+Every sample is sent as JSON over a WebSocket on port 1616. Install the library with `sudo apt install -y python3-websockets`, then:
+
+```python
+import asyncio, json, websockets
+
+async def main():
+    async with websockets.connect("ws://127.0.0.1:1616") as ws:
+        async for message in ws:
+            frame = json.loads(message)
+            if "channels" in frame:
+                print(frame["channels"])   # 16 values in microvolts
+
+asyncio.run(main())
+```
+
+This runs on the Raspberry Pi. From another computer, replace `127.0.0.1` with the address of the Raspberry Pi.
+
+> [!NOTE]
+> BrainFlow's `PIEEG_BOARD` supports the 8-channel PiEEG only. To use PiEEG-16 with OpenViBE, MNE or BCI2000, stream it from PiEEG Server over LSL (`pieeg-server --lsl`).
+
+More options: [PiEEG-server](https://github.com/pieeg-club/PiEEG-server).
+
+## 2. Linux app
+
+See and record all 16 channels in one window, without a browser. It also works with PiEEG-8 and PiEEG-24.
+
+![Start PiEEG in three steps, then see the live data](images/pieeg16-linux-easy-start.png)
+
+### Install
+
+Needs the 64-bit Raspberry Pi OS with desktop, Bookworm or newer. Paste this in a terminal. The Raspberry Pi restarts at the end.
+
+```bash
+cd ~ && wget -O pieeg_0.52.1_arm64.deb https://github.com/pieeg-club/PiEEG-24/releases/download/v0.52.1/pieeg_0.52.1_arm64.deb && {
+sudo systemctl disable --now pieeg-server 2>/dev/null
+sudo raspi-config nonint do_spi 0
+sudo apt update
+sudo apt install -y ./pieeg_0.52.1_arm64.deb && sudo reboot
+}
+```
+
+This turns off PiEEG-server if you installed it, because both need the board. To go back to it, close the app and run `sudo systemctl enable --now pieeg-server`.
+
+### Start
+
+1. Open **PiEEG** from the menu.
+2. Choose **PiEEG-16**.
+3. Press **Start**.
+
+Press **Record** to save a CSV file. **File > Open recordings folder** shows your files.
+
+No board yet? Choose **Demo signal**.
+
+### Linux PC
+
+The [Linux PC version](https://github.com/pieeg-club/PiEEG-24/releases/download/v0.52.1/pieeg_0.52.1_amd64.deb) is for Ubuntu and Debian. It shows the data of a Raspberry Pi on your network, or a demo signal. The board itself always plugs into a Raspberry Pi.
+
+## 3. Python SDK
+
+Scripts for raw data, custom register settings and learning how the two ADS1299 chips work together.
+
+**Install** (recent Raspberry Pi OS needs a virtual environment):
+
+```bash
+git clone https://github.com/pieeg-club/PiEEG-16.git
+cd PiEEG-16
+python3 -m venv --system-site-packages ~/pieeg-env
+source ~/pieeg-env/bin/activate
+pip install spidev matplotlib scipy pandas openpyxl gpiod==1.5.4
+```
+
+**Run.** Close the Linux app, or stop PiEEG-server, first:
+
+```bash
+cd GUI
+python pieeg16_drdy_only.py
+```
+
+> [!TIP]
+> `pieeg16_drdy_only.py` opens GPIO chip `"0"`. On a Raspberry Pi 5, run `gpiodetect` and use the chip labelled `pinctrl-rp1` (`gpiochip0` on current Raspberry Pi OS, `gpiochip4` on older releases). Change the `gpiod.chip(...)` line if needed.
+
+Details, troubleshooting and the data format: **[Software docs](https://docs.pieeg.com/hardware/devices/pieeg-16/software/)** · **[Specification](https://docs.pieeg.com/hardware/devices/pieeg-16/specification/)**
+
+| Script | What it does |
+|---|---|
+| [`GUI/pieeg16_drdy_only.py`](GUI/pieeg16_drdy_only.py) | **Start here.** Live 16-channel graph, each chip read on its own DRDY line |
+| [`GUI/2.Graph_Gpio_D _1_5_4_OS.py`](GUI) | Alternative live graph that opens `/dev/gpiochip4` |
+| [`Save_data/Save_data_OS.py`](Save_data/Save_data_OS.py) | Save raw µV for all 16 channels to Excel |
+| [`Save_data/1.Save_Data.py`](Save_data/1.Save_Data.py) | Save to Excel with a live graph |
+| [`Save_data/command_line/pieeg_to_csv.py`](Save_data/command_line) | Command-line CSV recorder (duration, rate, gain) |
+| [`Save_data/dataset_visualisation`](Save_data/dataset_visualisation) | Plot saved files; alpha-band wavelet view |
+| [`Dataset/Remove_Spikes.py`](Dataset/Remove_Spikes.py) | Remove SPI glitch spikes from a saved file |
+
+# Hardware
+
 ## At a glance
 
 | | |
@@ -33,7 +183,7 @@ Open-source Raspberry Pi shield for measuring EEG, EMG and ECG with two TI ADS12
 | **Link to the Pi** | SPI0, one chip select and one DRDY line per chip |
 | **Electrodes** | Dry or wet Ag/AgCl, 2.54 mm headers |
 | **Power** | 5 V power bank, 3 A, up to 10,000 mAh |
-| **Software** | [PiEEG Server](https://github.com/pieeg-club/PiEEG-server) (default device), Python SDK (this repo) |
+| **Software** | [PiEEG-server](#1-pieeg-server), [Linux app](#2-linux-app), [Python SDK](#3-python-sdk) |
 
 ## How it works
 
@@ -48,23 +198,6 @@ Open-source Raspberry Pi shield for measuring EEG, EMG and ECG with two TI ADS12
 The two ADS1299 chips share one SPI bus, each with its own chip select and data-ready line (they are not daisy-chained). PiEEG Server joins them into one 16-channel stream.
 
 <img src="https://raw.githubusercontent.com/pieeg-club/PiEEG-docs/main/public/images/hardware/2026/10/pieeg16_setup.jpg" alt="PiEEG-16 with a 16-electrode cap" width="500">
-
-## Quick start
-
-1. **Mount** the shield on the Raspberry Pi's 40-pin header (Pi switched off).
-2. **Connect** 16 electrodes to channels 1–16, a reference ear clip and a bias ear clip.
-3. **Power** the Pi from a 5 V power bank. The LEDs on the shield light up.
-4. **Install and run** [PiEEG Server](https://github.com/pieeg-club/PiEEG-server). PiEEG-16 is its default device:
-
-```bash
-curl -sSL https://raw.githubusercontent.com/pieeg-club/PiEEG-server/main/install.sh | bash
-sudo reboot                          # first time only: enables SPI
-pieeg-server                         # same as: pieeg-server --device pieeg16
-```
-
-5. **Open** `http://raspberrypi.local:1617`, click **Connect**, close your eyes and watch the alpha rhythm rise at the back of the head.
-
-Full walkthrough: **[docs.pieeg.com → PiEEG-16 → How to Start](https://docs.pieeg.com/hardware/devices/pieeg-16/setup/)**
 
 ## Wiring
 
@@ -90,6 +223,9 @@ Full walkthrough: **[docs.pieeg.com → PiEEG-16 → How to Start](https://docs.
 | 7 | O1 | 15 | P3 |
 | 8 | O2 | 16 | P4 |
 
+> [!NOTE]
+> The head map in the software starts with other positions for channels 9–16: F3, F4, F7, F8, P3, P4, Fz, Cz. If you use the montage above, change them with the ⚙ button on the head map.
+
 ### Raspberry Pi pinout
 
 | Header pin | GPIO | Signal | Chip |
@@ -104,47 +240,7 @@ Full walkthrough: **[docs.pieeg.com → PiEEG-16 → How to Start](https://docs.
 
 <img src="https://raw.githubusercontent.com/pieeg-club/PiEEG-docs/main/public/images/hardware/2026/10/pieeg16_pinout.png" alt="PiEEG-16 SPI, chip-select and DRDY pins on the 40-pin header" width="600">
 
-## Software
-
-| | Best for |
-|---|---|
-| **[PiEEG Server](https://github.com/pieeg-club/PiEEG-server)** (recommended) | Browser dashboard, recording, WebSocket, LSL, VRChat OSC, webhooks |
-| **Python SDK** (this repo) | Learning how two ADS1299 chips work together, raw data, custom register settings |
-
-> [!NOTE]
-> BrainFlow's `PIEEG_BOARD` supports the 8-channel PiEEG only. To use PiEEG-16 with OpenViBE, MNE or BCI2000, stream it from PiEEG Server over LSL (`pieeg-server --lsl`).
-
-### Python SDK scripts
-
-| Script | What it does |
-|---|---|
-| [`GUI/pieeg16_drdy_only.py`](GUI/pieeg16_drdy_only.py) | **Start here.** Live 16-channel graph, each chip read on its own DRDY line |
-| [`GUI/2.Graph_Gpio_D _1_5_4_OS.py`](GUI) | Alternative live graph that opens `/dev/gpiochip4` |
-| [`Save_data/Save_data_OS.py`](Save_data/Save_data_OS.py) | Save raw µV for all 16 channels to Excel |
-| [`Save_data/1.Save_Data.py`](Save_data/1.Save_Data.py) | Save to Excel with a live graph |
-| [`Save_data/command_line/pieeg_to_csv.py`](Save_data/command_line) | Command-line CSV recorder (duration, rate, gain) |
-| [`Save_data/dataset_visualisation`](Save_data/dataset_visualisation) | Plot saved files; alpha-band wavelet view |
-| [`Dataset/Remove_Spikes.py`](Dataset/Remove_Spikes.py) | Remove SPI glitch spikes from a saved file |
-
-**Install** (recent Raspberry Pi OS needs a virtual environment):
-
-```bash
-python3 -m venv --system-site-packages ~/pieeg-env
-source ~/pieeg-env/bin/activate
-pip install spidev matplotlib scipy pandas openpyxl gpiod==1.5.4
-```
-
-**Run:**
-
-```bash
-cd GUI
-python pieeg16_drdy_only.py
-```
-
-> [!TIP]
-> `pieeg16_drdy_only.py` opens GPIO chip `"0"`. On a Raspberry Pi 5, run `gpiodetect` and use the chip labelled `pinctrl-rp1` (`gpiochip0` on current Raspberry Pi OS, `gpiochip4` on older releases). Change the `gpiod.chip(...)` line if needed.
-
-Details, troubleshooting and the data format: **[Software docs](https://docs.pieeg.com/hardware/devices/pieeg-16/software/)** · **[Specification](https://docs.pieeg.com/hardware/devices/pieeg-16/specification/)**
+# Data and projects
 
 ## Example signals
 
@@ -180,7 +276,7 @@ A case for **Raspberry Pi 5 + PiEEG-16** that mounts on the 3D-printable IronBCI
 | [`ML_Application`](ML_Application) | Machine-learning example: record → alpha power → classifier; OpenClaw home brain-station project |
 | [`3D_Print_Headset_Case`](3D_Print_Headset_Case) | STL files for a Pi 5 + PiEEG-16 headset case |
 | [`User_Projects`](User_Projects) | Share your own project here |
-| [`images`](images) | Images used in the original README |
+| [`images`](images) | Images used in this README |
 | [`PiEEG_quick_start.pdf`](PiEEG_quick_start.pdf) | Printable quick-start manual |
 
 ## Documentation
